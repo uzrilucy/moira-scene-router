@@ -1,0 +1,13 @@
+{
+    "display_name": "Moira Scala Scene Router (모이라 스칼라)",
+    "loading_order": 20,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "Moira Scala",
+    "version": "1.5.0",
+    "generate_interceptor": "moiraSceneRouterInterceptor",
+    "homePage": "https://github.com/uzrilucy/moira-scene-router",
+    "auto_update": true
+}
