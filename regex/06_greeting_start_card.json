@@ -1,0 +1,17 @@
+{
+ "id": "moira-greet-start",
+ "scriptName": "[모이라] 그리팅 ② 장면 카드 꾸미기",
+ "findRegex": "/\\[\\[START\\|([^|\\]]*)\\|([^|\\]]*)\\|([^|\\]]*)\\|([^|\\]]*)\\|([^|\\]]*)\\|([^|\\]]*)\\|([^|\\]]*)\\]\\]/g",
+ "replaceString": "<div style=\"position:relative;max-width:520px;margin:4px auto 18px;padding:14px 18px 15px;border-radius:2px;background:linear-gradient(180deg,#151b31,#0a0d1a);border:1px solid #343c62;box-shadow:inset 0 0 0 3px #0a0d1a,inset 0 0 0 4px rgba(226,199,135,.14);color:#f0eadc;text-align:center;word-break:keep-all\"><span style=\"position:absolute;top:-1px;left:-1px;width:12px;height:12px;border:1px solid #e2c787;border-right:0;border-bottom:0\"></span><span style=\"position:absolute;top:-1px;right:-1px;width:12px;height:12px;border:1px solid #e2c787;border-left:0;border-bottom:0\"></span><span style=\"position:absolute;bottom:-1px;left:-1px;width:12px;height:12px;border:1px solid #e2c787;border-right:0;border-top:0\"></span><span style=\"position:absolute;bottom:-1px;right:-1px;width:12px;height:12px;border:1px solid #e2c787;border-left:0;border-top:0\"></span><div style=\"display:flex;align-items:center;gap:10px;margin:0 0 10px\"><span style=\"flex:1;height:1px;background:linear-gradient(90deg,transparent,#6e5d3b 60%,#a88d57)\"></span><span style=\"font-family:Cinzel,'Cormorant Garamond','Times New Roman',serif;font-size:10px;font-weight:600;letter-spacing:.42em;padding-left:.42em;color:#e2c787;white-space:nowrap\">START $1</span><span style=\"flex:1;height:1px;background:linear-gradient(270deg,transparent,#6e5d3b 60%,#a88d57)\"></span></div><div style=\"font-size:1.25em;font-weight:700;letter-spacing:.06em;margin-bottom:6px\">$2</div><div style=\"display:flex;justify-content:center;flex-wrap:wrap;gap:6px 14px;font-size:.8em;color:#9aa0bd;margin-bottom:10px\"><span><b style=\"font-family:Cinzel,'Cormorant Garamond','Times New Roman',serif;color:#e2c787;font-weight:600;margin-right:6px\">$3</b>$4</span><span>$5</span></div><div style=\"font-size:.86em;color:#cfc8b8;line-height:1.7;padding-top:9px;border-top:1px solid #262d4b\">$6<br>$7</div></div>",
+ "markdownOnly": true,
+ "promptOnly": false,
+ "trimStrings": [],
+ "placement": [
+  2
+ ],
+ "disabled": false,
+ "runOnEdit": true,
+ "substituteRegex": 0,
+ "minDepth": null,
+ "maxDepth": null
+}

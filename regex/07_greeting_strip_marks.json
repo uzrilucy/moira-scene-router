@@ -1,0 +1,17 @@
+{
+ "id": "moira-greet-strip",
+ "scriptName": "[모이라] 그리팅 표식 프롬프트에서 빼기",
+ "findRegex": "/[ \\t]*\\[\\[(?:START\\|[^\\]\\n]*|모이라:안내)\\]\\][ \\t]*\\n*/g",
+ "replaceString": "",
+ "markdownOnly": false,
+ "promptOnly": true,
+ "trimStrings": [],
+ "placement": [
+  2
+ ],
+ "disabled": false,
+ "runOnEdit": true,
+ "substituteRegex": 0,
+ "minDepth": null,
+ "maxDepth": null
+}
