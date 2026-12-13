@@ -7,7 +7,7 @@ import {
 } from '../../../../script.js';
 
 const EXT = 'moira-scene-router';
-const VERSION = '1.5.0';
+const VERSION = '1.5.3';
 const BASE = new URL('.', import.meta.url).pathname;
 const KEYS = ['moira_index', 'moira_state', 'moira_scene', 'moira_protocol'];
 
@@ -34,13 +34,14 @@ const EVENTS = ['party-formed', 'first-test-clear', 'class-up', 'arena-duel', 'l
 const MEMORY_NAME = ['빈 손', '감각', '얼굴', '이름'];
 const MEMORY_DIRECTIVE = [
     '',
-    'Memory fragment (stage 1, senses): give {{user}} one nameless flash: a campfire crackle, someone\'s big laugh, backs walking ahead. No names, no faces.',
-    'Memory fragment (stage 2, faces): {{user}} feels, for a moment, that they once stood among six faces. Faces only, no names, no cause.',
-    'Memory fragment (stage 3, name): {{user}} remembers their own old name and the day they left. Keep it intimate; do not resolve everything at once.',
+    'Memory fragment (stage 1, senses): give {{user}} one nameless flash: a campfire crackle, someone\'s big laugh, backs walking ahead. No names, no faces. If {{user}} holds Saint Stella, the first blurred line clears: «Hearthlight» (화톳불): a single rest around {{user}}\'s light restores the whole party in body, mana and mind, and nightmares do not come. Add it with skill:.',
+    'Memory fragment (stage 2, faces): {{user}} feels, for a moment, that they once stood among six faces. Faces only, no names, no cause. If {{user}} holds Saint Stella, the second blurred line clears: «Constellation» (별자리): threads of light link up to six allies; a wound on one is spread thin across all or taken by {{user}} alone, and linked allies\' skills burn brighter. Add it with skill:.',
+    'Memory fragment (stage 3, name): {{user}} remembers their own old name and the day they left. Keep it intimate; do not resolve everything at once. If {{user}} holds Saint Stella, the last blurred line clears: «Morning Star» (샛별): once a day, an ally struck by a killing blow does not die; they are held at the brink and rise healed. It cannot bring back those already dead. Add it with skill:.',
 ];
 const ROUTE_EN = { newcomer: 'new door-born (Cohort intake)', fruit: 'fruit-born climber', free: 'free setup', reborn: 'reincarnation of the vacant seat' };
 const ROUTE_KO = { newcomer: '신입 문객', fruit: '과실자', free: '자유', reborn: '빈자리의 환생' };
 const YEAR_DAYS = 360, COHORT_DAYS = 180;
+const BASE_SKILLS = ['이동', '인벤토리', '시스템'];
 
 let D = null;            // 확장 데이터
 let NPC = {};            // id → npc
@@ -345,10 +346,12 @@ function buildOneShots(S) {
     // 시작 장면 지시: 클래스를 받기 전까지 계속 붙는다
     if (!S.cls) {
         if (S.route === 'newcomer') out.push('When {{user}} chooses to open the Door, show a System window granting {{user}} a 1st-tier class that fits who {{user}} is (line, rarity, 2-3 skills), and write cls: and skill: lines in the tag.');
-        if (S.route === 'reborn') out.push('When {{user}} chooses to open the Door: the System grants «Saint Stella» (세인트 스텔라), Heal line, UNIQUE, 1st tier, to {{user}}, its skills still unreadable. In that same instant the grey name in the Zero list vanishes from every System window in the tower; cut briefly to the six gods above Floor 60, each seeing it (Alric: resentment, Niko: joy, Valerian: fear, Vartan: protectiveness, Ceres: looking away, Aster: testing). Write cls: 「세인트 스텔라」 · 치유 · 고유 in the tag.');
+        if (S.route === 'reborn') out.push('When {{user}} chooses to open the Door: the System grants «Saint Stella» (세인트 스텔라), Heal line, UNIQUE, 1st tier, to {{user}}. No Heal-line class in 300 years has come close to it, even at 1st tier. The window lists three readable skills: «Starlit Hand» (별빛의 손): starlight at a touch mends any wound short of death within moments, even lost limbs, poison and curses; «Sanctuary» (성역): a dome of starlight around {{user}}; allies inside keep healing, fear and despair cannot take hold, hostile skills dim at its edge, and its light never goes out, not even inside Eclipse; «Lodestar» (길잡이 별): marks up to six allies; {{user}} always feels where they are and whether they still breathe, and can send Starlit Hand to them across any distance. Under them, three more lines stay blurred and unreadable; they clear one by one as memories return. In that same instant the grey name in the Zero list vanishes from every System window in the tower; cut briefly to the six gods above Floor 60, each seeing it (Alric: resentment, Niko: joy, Valerian: fear, Vartan: protectiveness, Ceres: looking away, Aster: testing). Write cls: 「세인트 스텔라」 · 치유 · 고유 and skill: +별빛의 손, +성역, +길잡이 별 in the tag.');
         if (S.route === 'fruit') out.push('When {{user}} eats the Fate Fruit of the chosen line, show a System window granting a 1st-tier class of that line (never unique), and write cls: and skill: lines in the tag.');
     }
-    if (S.route === 'free' && !S.turns) out.push('Free start: build the opening from {{user}}\'s setup. In the tag write gen (cohort, door-born only), floor, maxFloor, tier (if given), place, cls and skill as the setup states; invent nothing the setup leaves open beyond what the scene needs.');
+    if (S.route === 'free' && !S.turns) out.push('Free start: build the opening from {{user}}\'s setup. In the tag write gen (cohort, door-born only), floor, maxFloor, tier (if given), place, cls and skill as the setup states; fill what it leaves open only as far as the opening needs.');
+    if (S.route === 'free' && !S.cls) out.push('{{user}} has no class recorded yet. If the setup puts {{user}} past the Door or past their Fate Fruit, the class already exists: reveal it in the next System window (a common or rare class of {{user}}\'s line and tier, with skills that fit). If {{user}} is door-born and still before the Door, it comes when they open the Door; if fruit-born and not yet fed, when they eat a Fate Fruit (never unique). Write cls: and skill: lines in the tag.');
+    if (S.cls && !S.skills.some(s => !BASE_SKILLS.includes(s))) out.push(/스텔라|Stella/i.test(S.cls) ? '{{user}} holds Saint Stella but no class skills are recorded. At the next natural moment show the System window again with its readable skills, far beyond any Heal-line class in 300 years («Starlit Hand» (별빛의 손): starlight at a touch mends any wound short of death within moments, even lost limbs, poison and curses; «Sanctuary» (성역): a dome of starlight around {{user}}; allies inside keep healing, fear and despair cannot take hold, hostile skills dim at its edge, and its light never goes out, not even inside Eclipse; «Lodestar» (길잡이 별): marks up to six allies; {{user}} always feels where they are and whether they still breathe, and can send Starlit Hand to them across any distance; three more lines blurred) and write skill: +별빛의 손, +성역, +길잡이 별 in the tag.' : '{{user}} holds a class but no class skills are recorded. At the next natural moment show the System window listing skills that fit its line and tier (2-3 at 1st tier, one more per tier after), and write them with skill: in the tag.');
     const P = S._prev; if (!P) return out;
     const prevTier = tierFor(S, P.maxFloor), tier = tierFor(S);
     if (tier > prevTier) out.push(`Class advancement: {{user}} has reached rest floor ${Math.floor(S.maxFloor / 10) * 10} for the first time. Show the System window announcing Tier ${tier} for {{user}}'s class, with one new skill that fits it; add it with skill: in the tag.`);
