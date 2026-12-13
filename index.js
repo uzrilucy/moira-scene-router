@@ -7,7 +7,7 @@ import {
 } from '../../../../script.js';
 
 const EXT = 'moira-scene-router';
-const VERSION = '1.5.3';
+const VERSION = '1.5.4';
 const BASE = new URL('.', import.meta.url).pathname;
 const KEYS = ['moira_index', 'moira_state', 'moira_scene', 'moira_protocol'];
 
@@ -136,9 +136,9 @@ function parseTag(text) {
     return out;
 }
 
-function listOps(v) {
-    // "+kael -iska" / "kael, iska" / "+kael, -iska"
-    const items = v.split(/[,\s]+/).filter(Boolean);
+function listOps(v, spaced) {
+    // "+kael -iska" / "kael, iska" / "+kael, -iska" · spaced(스킬): 이름 안의 띄어쓰기는 지키고 쉼표나 '공백+부호'로만 나눈다
+    const items = (spaced ? v.split(/,|\s+(?=[+\-])/) : v.split(/[,\s]+/)).map(x => x.trim()).filter(Boolean);
     const signed = items.some(x => /^[+\-]/.test(x));
     return { signed, items: items.map(x => ({ sign: x[0] === '-' ? '-' : '+', name: x.replace(/^[+\-]/, '') })) };
 }
@@ -180,8 +180,9 @@ function applyTag(S, kv, opt) {
             case 'cond': S.cond = v; break;
             case 'cls': case 'class': S.cls = v; break;
             case 'skill': case 'skills': {
-                for (const it of listOps(v).items) {
-                    const nm = it.name.replace(/[「」]/g, '');
+                for (const it of listOps(v, true).items) {
+                    const nm = it.name.replace(/[「」]/g, '').trim();
+                    if (!nm) continue;
                     if (it.sign === '-') del(S.skills, nm); else add(S.skills, nm);
                 }
                 break;
@@ -345,13 +346,13 @@ function buildOneShots(S) {
     const out = [];
     // 시작 장면 지시: 클래스를 받기 전까지 계속 붙는다
     if (!S.cls) {
-        if (S.route === 'newcomer') out.push('When {{user}} chooses to open the Door, show a System window granting {{user}} a 1st-tier class that fits who {{user}} is (line, rarity, 2-3 skills), and write cls: and skill: lines in the tag.');
-        if (S.route === 'reborn') out.push('When {{user}} chooses to open the Door: the System grants «Saint Stella» (세인트 스텔라), Heal line, UNIQUE, 1st tier, to {{user}}. No Heal-line class in 300 years has come close to it, even at 1st tier. The window lists three readable skills: «Starlit Hand» (별빛의 손): starlight at a touch mends any wound short of death within moments, even lost limbs, poison and curses; «Sanctuary» (성역): a dome of starlight around {{user}}; allies inside keep healing, fear and despair cannot take hold, hostile skills dim at its edge, and its light never goes out, not even inside Eclipse; «Lodestar» (길잡이 별): marks up to six allies; {{user}} always feels where they are and whether they still breathe, and can send Starlit Hand to them across any distance. Under them, three more lines stay blurred and unreadable; they clear one by one as memories return. In that same instant the grey name in the Zero list vanishes from every System window in the tower; cut briefly to the six gods above Floor 60, each seeing it (Alric: resentment, Niko: joy, Valerian: fear, Vartan: protectiveness, Ceres: looking away, Aster: testing). Write cls: 「세인트 스텔라」 · 치유 · 고유 and skill: +별빛의 손, +성역, +길잡이 별 in the tag.');
-        if (S.route === 'fruit') out.push('When {{user}} eats the Fate Fruit of the chosen line, show a System window granting a 1st-tier class of that line (never unique), and write cls: and skill: lines in the tag.');
+        if (S.route === 'newcomer') out.push('When {{user}} chooses to open the Door, show a System window granting {{user}} a 1st-tier class that fits who {{user}} is (line, rarity, 2-3 skills). Format the window as lines that each start with 「SYSTEM」, one skill per line: 「SYSTEM」 「skill name」 what it does. Then write cls: and skill: lines in the tag.');
+        if (S.route === 'reborn') out.push('When {{user}} chooses to open the Door: the System grants «Saint Stella» (세인트 스텔라), Heal line, UNIQUE, 1st tier, to {{user}}. No Heal-line class in 300 years has come close to it, even at 1st tier. The window lists three readable skills: «Starlit Hand» (별빛의 손): starlight at a touch mends any wound short of death within moments, even lost limbs, poison and curses; «Sanctuary» (성역): a dome of starlight around {{user}}; allies inside keep healing, fear and despair cannot take hold, hostile skills dim at its edge, and its light never goes out, not even inside Eclipse; «Lodestar» (길잡이 별): marks up to six allies; {{user}} always feels where they are and whether they still breathe, and can send Starlit Hand to them across any distance. Under them, three more lines stay blurred and unreadable; they clear one by one as memories return. Format the window as lines that each start with 「SYSTEM」, one skill per line: 「SYSTEM」 「skill name」 what it does. In that same instant the grey name in the Zero list vanishes from every System window in the tower; cut briefly to the six gods above Floor 60, each seeing it (Alric: resentment, Niko: joy, Valerian: fear, Vartan: protectiveness, Ceres: looking away, Aster: testing). Write cls: 「세인트 스텔라」 · 치유 · 고유 and skill: +별빛의 손, +성역, +길잡이 별 in the tag.');
+        if (S.route === 'fruit') out.push('When {{user}} eats the Fate Fruit of the chosen line, show a System window granting a 1st-tier class of that line (never unique). Format the window as lines that each start with 「SYSTEM」, one skill per line: 「SYSTEM」 「skill name」 what it does. Then write cls: and skill: lines in the tag.');
     }
     if (S.route === 'free' && !S.turns) out.push('Free start: build the opening from {{user}}\'s setup. In the tag write gen (cohort, door-born only), floor, maxFloor, tier (if given), place, cls and skill as the setup states; fill what it leaves open only as far as the opening needs.');
     if (S.route === 'free' && !S.cls) out.push('{{user}} has no class recorded yet. If the setup puts {{user}} past the Door or past their Fate Fruit, the class already exists: reveal it in the next System window (a common or rare class of {{user}}\'s line and tier, with skills that fit). If {{user}} is door-born and still before the Door, it comes when they open the Door; if fruit-born and not yet fed, when they eat a Fate Fruit (never unique). Write cls: and skill: lines in the tag.');
-    if (S.cls && !S.skills.some(s => !BASE_SKILLS.includes(s))) out.push(/스텔라|Stella/i.test(S.cls) ? '{{user}} holds Saint Stella but no class skills are recorded. At the next natural moment show the System window again with its readable skills, far beyond any Heal-line class in 300 years («Starlit Hand» (별빛의 손): starlight at a touch mends any wound short of death within moments, even lost limbs, poison and curses; «Sanctuary» (성역): a dome of starlight around {{user}}; allies inside keep healing, fear and despair cannot take hold, hostile skills dim at its edge, and its light never goes out, not even inside Eclipse; «Lodestar» (길잡이 별): marks up to six allies; {{user}} always feels where they are and whether they still breathe, and can send Starlit Hand to them across any distance; three more lines blurred) and write skill: +별빛의 손, +성역, +길잡이 별 in the tag.' : '{{user}} holds a class but no class skills are recorded. At the next natural moment show the System window listing skills that fit its line and tier (2-3 at 1st tier, one more per tier after), and write them with skill: in the tag.');
+    if (S.cls && !S.skills.some(s => !BASE_SKILLS.includes(s))) out.push(/스텔라|Stella/i.test(S.cls) ? '{{user}} holds Saint Stella but no class skills are recorded. At the next natural moment show the System window again with its readable skills, far beyond any Heal-line class in 300 years («Starlit Hand» (별빛의 손): starlight at a touch mends any wound short of death within moments, even lost limbs, poison and curses; «Sanctuary» (성역): a dome of starlight around {{user}}; allies inside keep healing, fear and despair cannot take hold, hostile skills dim at its edge, and its light never goes out, not even inside Eclipse; «Lodestar» (길잡이 별): marks up to six allies; {{user}} always feels where they are and whether they still breathe, and can send Starlit Hand to them across any distance; three more lines blurred). Format the window as lines that each start with 「SYSTEM」, one skill per line: 「SYSTEM」 「skill name」 what it does. Then write skill: +별빛의 손, +성역, +길잡이 별 in the tag.' : '{{user}} holds a class but no class skills are recorded. At the next natural moment show the System window listing skills that fit its line and tier (2-3 at 1st tier, one more per tier after), and write them with skill: in the tag.');
     const P = S._prev; if (!P) return out;
     const prevTier = tierFor(S, P.maxFloor), tier = tierFor(S);
     if (tier > prevTier) out.push(`Class advancement: {{user}} has reached rest floor ${Math.floor(S.maxFloor / 10) * 10} for the first time. Show the System window announcing Tier ${tier} for {{user}}'s class, with one new skill that fits it; add it with skill: in the tag.`);
