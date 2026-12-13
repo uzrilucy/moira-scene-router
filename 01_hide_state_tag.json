@@ -1,0 +1,17 @@
+{
+  "trimStrings": [],
+  "placement": [
+    2
+  ],
+  "disabled": false,
+  "runOnEdit": true,
+  "substituteRegex": 0,
+  "minDepth": null,
+  "maxDepth": null,
+  "id": "moira-hide-tag",
+  "scriptName": "[모이라] 상태 태그 화면에서 숨김",
+  "findRegex": "/<moira>[\\s\\S]*?(?:<\\/moira>|$)/gi",
+  "replaceString": "",
+  "markdownOnly": true,
+  "promptOnly": false
+}
