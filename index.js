@@ -7,7 +7,7 @@ import {
 } from '../../../../script.js';
 
 const EXT = 'moira-scene-router';
-const VERSION = '1.5.4';
+const VERSION = '1.5.6';
 const BASE = new URL('.', import.meta.url).pathname;
 const KEYS = ['moira_index', 'moira_state', 'moira_scene', 'moira_protocol'];
 
@@ -94,9 +94,9 @@ function initState() {
         floor: 1, maxFloor: 1, place: '', cls: '', skills: ['이동', '인벤토리', '시스템'], cond: '',
         rank: null, rankManual: false,
         party: [], firstParty: [], met: [], here: [],
-        bond: {}, bondNote: {}, romance: {},
+        bond: {}, bondNote: {}, romance: {}, hereAt: {}, tagN: 0,
         seals: [], memory: 0, clues: [], events: [], godMet: [], godSure: {},
-        arena: 0, flags: {}, baseFloor: null, tierAdj: 0, turns: 0,
+        arena: 0, flags: {}, baseFloor: null, tierAdj: 0, turns: 0, floorAsk: null,
         warnings: [], oneShot: [],
     };
 }
@@ -123,17 +123,50 @@ function resolveId(raw) {
     return null;
 }
 
+const TAG_KEYS = new Set(['route', 'gen', 'tier', 'year', 'day', 'floor', 'maxfloor', 'place', 'cond', 'cls', 'class', 'skill', 'skills', 'party', 'here', 'firstparty', 'bond', 'romance', 'clue', 'event', 'sure']);
+// 한 응답에 블록이 여러 개면 모두 읽고(똑같은 블록은 한 번만), 닫는 태그를 빠뜨린 마지막 블록과 한 줄에 몰아 쓴 블록도 읽는다
 function parseTag(text) {
     if (!text) return null;
-    const all = [...String(text).matchAll(/<moira>([\s\S]*?)<\/moira>/gi)];
-    if (!all.length) return null;
-    const body = all[all.length - 1][1];
+    const src = String(text).replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<thinking>[\s\S]*?<\/thinking>/gi, '');
+    const bodies = [];
+    const rest = src.replace(/<moira>([\s\S]*?)<\/moira>/gi, (_, b) => { b = b.trim(); if (!bodies.includes(b)) bodies.push(b); return ''; });
+    const open = rest.toLowerCase().lastIndexOf('<moira>');
+    if (open >= 0) bodies.push(rest.slice(open + 7).trim());
+    if (!bodies.length) return null;
     const out = [];
-    for (const line of body.split(/\r?\n/)) {
-        const m = /^\s*([A-Za-z\-]+)\s*[:：]\s*(.*?)\s*$/.exec(line);
+    const split = bodies.join('\n').replace(/[ \t]*(?:·|•|[;,\/|])[ \t]*([A-Za-z\-]+)[ \t]*[:：]/g, (m, k) => TAG_KEYS.has(k.toLowerCase()) ? '\n' + k + ':' : m);
+    for (const line of split.split(/\r?\n/)) {
+        const m = /^[\s\-*]*([A-Za-z][A-Za-z\-]*)[\s*]*[:：]\s*(.*?)\s*$/.exec(line);
         if (m) out.push([m[1].toLowerCase(), m[2]]);
     }
     return out;
+}
+
+// '3층', 'F3', '3 -> 5' 모두 받는다 (화살표가 있으면 도착한 층)
+function floorNum(v) {
+    const m = /\d+/.exec(v.split(/->|=>|→|~>/).pop());
+    const n = m ? parseInt(m[0]) : NaN;
+    return n >= 1 && n <= 100 ? n : null;
+}
+
+// 한 응답에서 여러 층을 오르는 것을 받는다. 한 번에 10층을 넘는 도약만 다음 태그에서 한 번 더 확인한다
+const MAX_JUMP = 10;
+function allowFloor(S, n, kv, W) {
+    if (n > 60 && !has(S.seals, 'limen') && !kv.some(([k, v]) => k === 'event' && /limen-pass/i.test(v))) {
+        W(`${n}층은 리멘 봉인이 열려야 갈 수 있어요`);
+        if (S.maxFloor >= 60) return null;
+        n = 60;
+    }
+    if (n > S.maxFloor + MAX_JUMP) {
+        const ask = S.floorAsk;
+        if (!(ask && S.turns - ask.turn <= 3 && S.turns > ask.turn && Math.abs(n - ask.n) <= MAX_JUMP)) {
+            S.floorAsk = { n, turn: S.turns };
+            W(`최고 ${S.maxFloor}층에서 ${n}층은 한 번에 ${MAX_JUMP}층이 넘어서, 다음 응답에서 한 번 더 확인되면 반영해요`);
+            return null;
+        }
+    }
+    S.floorAsk = null;
+    return n;
 }
 
 function listOps(v, spaced) {
@@ -147,6 +180,7 @@ const ORDER = ['route', 'gen', 'year', 'maxfloor', 'floor', 'day'];
 function applyTag(S, kv, opt) {
     const W = msg => S.warnings.push(msg);
     kv = [...kv].sort((a, b) => (ORDER.indexOf(a[0]) + 1 || 99) - (ORDER.indexOf(b[0]) + 1 || 99));
+    S.tagN = (S.tagN || 0) + 1;
     for (const [k, vRaw] of kv) {
         const v = vRaw.trim();
         if (!v && k !== 'cond' && k !== 'place') continue;
@@ -166,12 +200,16 @@ function applyTag(S, kv, opt) {
                 break;
             }
             case 'floor': case 'maxfloor': {
-                const n = parseInt(v);
-                if (!(n >= 1 && n <= 100)) break;
-                if (k === 'maxfloor') { if (opt.init) { S.maxFloor = n; } break; }
+                let n = floorNum(v);
+                if (n === null) break;
+                if (k === 'maxfloor') {
+                    if (opt.init) S.maxFloor = n;
+                    else if (n > S.maxFloor) { n = allowFloor(S, n, kv, W); if (n !== null) S.maxFloor = Math.max(S.maxFloor, n); }
+                    break;
+                }
                 if (opt.init) { S.floor = n; S.maxFloor = Math.max(S.maxFloor, n); break; }
-                if (n > 60 && !has(S.seals, 'limen')) { W(`${n}층은 리멘 봉인이 열려야 갈 수 있어요`); break; }
-                if (n > S.maxFloor + 1) { W(`${S.floor}층에서 ${n}층으로 건너뛰기는 받지 않았어요 (최고 ${S.maxFloor}층)`); break; }
+                n = allowFloor(S, n, kv, W);
+                if (n === null) break;
                 if (n !== S.floor) { S.here = [...S.party]; S.flags.noiOnScene = false; S.place = ''; }
                 S.floor = n; S.maxFloor = Math.max(S.maxFloor, n);
                 break;
@@ -200,7 +238,7 @@ function applyTag(S, kv, opt) {
                 if (!signed) target.length = 0;
                 for (const [sign, id] of ids) {
                     if (NPC[id]?.deceased) continue;
-                    if (sign === '-') del(target, id); else { add(target, id); add(S.met, id); if (!S.bond[id]) S.bond[id] = 1; }
+                    if (sign === '-') del(target, id); else { add(target, id); add(S.met, id); if (!S.bond[id]) S.bond[id] = 1; if (k === 'here') S.hereAt[id] = S.tagN; }
                 }
                 if (k === 'party') for (const id of S.party) add(S.here, id);
                 break;
@@ -335,11 +373,26 @@ function replay(messages) {
 }
 const S1get = () => S();
 
+const PATCH_NUM = ['gen', 'year', 'day', 'floor', 'maxFloor', 'memory', 'arena'];
 function applyPatch(S, patch) {
+    const from = S.floor;
     for (const [k, v] of Object.entries(patch)) {
-        if (k in S && !['warnings', 'oneShot', '_prev'].includes(k)) S[k] = structuredClone(v);
+        if (!(k in S) || ['warnings', 'oneShot', '_prev', 'floorAsk'].includes(k)) continue;
+        if (PATCH_NUM.includes(k)) {
+            const n = parseInt(v);
+            if (Number.isNaN(n)) continue;
+            S[k] = k === 'floor' || k === 'maxFloor' ? Math.max(1, Math.min(100, n)) : n;
+        } else S[k] = structuredClone(v);
         if (k === 'rank') S.rankManual = v !== null && v !== '';
     }
+    // 층을 고치면 최고 층도 따라 오른다. 최고 층이 지금 층보다 낮을 수는 없다
+    S.maxFloor = Math.max(S.maxFloor, S.floor);
+    if (S.maxFloor > 60 && !has(S.events, 'limen-pass')) add(S.events, 'limen-pass');
+    if (S.floor !== from) {
+        if (!('place' in patch)) S.place = '';
+        if (!('here' in patch)) { S.here = [...S.party]; S.flags.noiOnScene = false; }
+    }
+    S.floorAsk = null;
 }
 
 function buildOneShots(S) {
@@ -355,7 +408,7 @@ function buildOneShots(S) {
     if (S.cls && !S.skills.some(s => !BASE_SKILLS.includes(s))) out.push(/스텔라|Stella/i.test(S.cls) ? '{{user}} holds Saint Stella but no class skills are recorded. At the next natural moment show the System window again with its readable skills, far beyond any Heal-line class in 300 years («Starlit Hand» (별빛의 손): starlight at a touch mends any wound short of death within moments, even lost limbs, poison and curses; «Sanctuary» (성역): a dome of starlight around {{user}}; allies inside keep healing, fear and despair cannot take hold, hostile skills dim at its edge, and its light never goes out, not even inside Eclipse; «Lodestar» (길잡이 별): marks up to six allies; {{user}} always feels where they are and whether they still breathe, and can send Starlit Hand to them across any distance; three more lines blurred). Format the window as lines that each start with 「SYSTEM」, one skill per line: 「SYSTEM」 「skill name」 what it does. Then write skill: +별빛의 손, +성역, +길잡이 별 in the tag.' : '{{user}} holds a class but no class skills are recorded. At the next natural moment show the System window listing skills that fit its line and tier (2-3 at 1st tier, one more per tier after), and write them with skill: in the tag.');
     const P = S._prev; if (!P) return out;
     const prevTier = tierFor(S, P.maxFloor), tier = tierFor(S);
-    if (tier > prevTier) out.push(`Class advancement: {{user}} has reached rest floor ${Math.floor(S.maxFloor / 10) * 10} for the first time. Show the System window announcing Tier ${tier} for {{user}}'s class, with one new skill that fits it; add it with skill: in the tag.`);
+    if (tier > prevTier) out.push(`Class advancement: {{user}} has reached rest floor ${Math.floor(S.maxFloor / 10) * 10} for the first time. Show the System window announcing Tier ${tier} for {{user}}'s class, with ${tier - prevTier > 1 ? (tier - prevTier) + ' new skills that fit it; add them' : 'one new skill that fits it; add it'} with skill: in the tag.`);
     if (S.route === 'reborn' && S.memory > (P.memory || 0)) out.push(MEMORY_DIRECTIVE[S.memory]);
     const newly = S.seals.filter(k => !(P.seals || []).includes(k) && !k.startsWith('npc-'));
     if (newly.length) out.push(`The story has just reached sealed ground (${newly.join(', ')}). Let it surface only where it naturally fits; never dump it all at once.`);
@@ -373,11 +426,13 @@ function namesIn(text) {
     return out;
 }
 
-function pickScene(S, lastUser, lastAi) {
+// 장면 등장 인물만: 파티 + 최근 두 태그 안에 here로 들어온 인물 + 최근 대화에 이름이 나온 인물. 관계만 있는 인물은 부르지 않는다
+function pickScene(S, lastUser, lastAi, wide) {
     const want = [];
     const push = (id, why, as) => { if (!NPC[id] || NPC[id].deceased) return; const f = want.find(x => x.id === id); if (f) { if (as) f.as = as; return; } want.push({ id, why, as }); };
     for (const id of S.party) push(id, 'party');
-    for (const id of S.here) push(id, 'here', id === 'niko' && S.flags.noiOnScene ? 'noi' : null);
+    const named = new Set(namesIn(wide || '').map(r => r.id));
+    for (const id of S.here) if (S.party.includes(id) || (S.tagN - (S.hereAt[id] ?? -99)) <= 1 || named.has(id)) push(id, 'here', id === 'niko' && S.flags.noiOnScene ? 'noi' : null);
     for (const r of namesIn(lastUser)) push(r.id, 'user', r.as);
     if (S1get().aiNameFallback) for (const r of namesIn(lastAi)) if (!NPC[r.id].god) push(r.id, 'ai', r.as);
     return want;
@@ -396,6 +451,28 @@ function floorCard(S, n, full = true) {
         return `[Next floor] ${n} — ${f.name}${gate ? '\n' + gate[1] : ''}`;
     }
     return pub;
+}
+
+// 이번 응답 안에서 닿을 수 있는 층: 바로 위 세 층(아래로 내려와 있을 때는 바로 위 + 최고 층 + 그 위), 유저가 말한 층
+const REST = [['프리마', 10], ['포룸', 20], ['템플룸', 30], ['아레나', 40], ['세나투스', 50], ['리멘', 60]];
+function floorsAhead(S, lastUser) {
+    const asked = [], climb = [];
+    const ok = n => n >= 1 && n <= 100 && n !== S.floor && !asked.includes(n) && !climb.includes(n) && floorCard(S, n);
+    for (const m of lastUser.matchAll(/(\d+)\s*층/g)) { const n = parseInt(m[1]); if (asked.length < 2 && ok(n)) asked.push(n); }
+    for (const [name, n] of REST) if (asked.length < 2 && lastUser.includes(name) && ok(n)) asked.push(n);
+    const up = S.floor >= S.maxFloor ? [S.floor + 1, S.floor + 2, S.floor + 3] : [S.floor + 1, S.maxFloor, S.maxFloor + 1];
+    for (const n of up) if (ok(n)) climb.push(n);
+    return { asked, climb };
+}
+function aheadText(S, list) {
+    if (!list.length) return null;
+    const zone = /^- Zone:[^\n]*$/m.exec(floorCard(S, S.floor) || '')?.[0];
+    const cards = [...list].sort((a, b) => a - b).map(n => {
+        let c = floorCard(S, n).replace('[Lorebook: ', '[Ahead: ');
+        if (zone) c = c.replace(zone + '\n', '');
+        return c;
+    });
+    return '[Floors Ahead — fixed designs. When the story climbs or moves to one of these floors within this response, use its card exactly as written. Never invent a floor\'s name, terrain, trial or gate. For a floor with no card here, close the response on arrival there, or pass over it without detail.]\n' + cards.join('\n');
 }
 
 function npcBlock(S, w, deepText) {
@@ -454,11 +531,10 @@ function buildInjection(S, coreChat) {
     const stateTxt = `[Moira State]\n${stateParts.join(' · ')}`;
 
     // 2) 장면
-    const want = pickScene(S, lastUser, lastAi);
+    const want = pickScene(S, lastUser, lastAi, wide);
     const blocks = want.map(w => ({ ...npcBlock(S, w, recent), w }));
     const curCard = floorCard(S, S.floor);
-    const showNext = (S.floor % 10 === 9 || S.floor % 10 === 0) && S.floor < 100;
-    let nextCard = showNext ? floorCard(S, S.floor + 1, false) : null;
+    const ahead = floorsAhead(S, lastUser);
 
     // 용어(공개) — 키워드
     const topics = D.topics.filter(t => t.keys.some(k => recent.includes(k))).map(t => t.s0);
@@ -485,12 +561,13 @@ function buildInjection(S, coreChat) {
     const maxNpc = Math.max(1, st.maxNpc | 0);
     let use = blocks.slice(0, maxNpc);
     const offstage = blocks.slice(maxNpc).map(b => NPC[b.id].en);
-    let withDeep = true, withTopics = true, withNext = true;
+    let withDeep = true, withTopics = true, withNext = true; // withNext false면 바로 위 한 층과 유저가 말한 층만
     const compose = () => {
         const out = [];
         out.push('[Moira Scene — reference for portrayal. Sample quotes are reference only; never copy them.]');
         if (curCard) out.push(curCard);
-        if (withNext && nextCard) out.push(nextCard);
+        const aheadTxt = aheadText(S, [...ahead.asked, ...(withNext ? ahead.climb : ahead.climb.slice(0, 1))]);
+        if (aheadTxt) out.push(aheadTxt);
         for (const b of use) out.push(b.pub + (withDeep && b.deep ? '\n' + b.deep : ''));
         if (offstage.length) out.push(`Also present (see Cast Index only): ${offstage.join(', ')}`);
         if (withTopics) out.push(...topics);
@@ -526,10 +603,12 @@ function buildInjection(S, coreChat) {
 const LINE = {};
 function indexLine(id) { if (!LINE[id]) { const i = D.index.find(x => x.id === id); LINE[id] = i ? `- ${id} · ${i.name}: ${i.line}` : ''; } return LINE[id]; }
 function buildIndex(S, recent, sceneIds) {
-    const full = new Set(), names = new Set();
+    const full = new Set(), names = new Set(), known = new Set();
     const homes = n => (n.home === 'c601' ? [1, 10] : n.home || []);
-    for (const id of [...S.party, ...S.here, ...sceneIds]) full.add(id);
-    for (const [id, v] of Object.entries(S.bond)) if (v >= 1) full.add(id);
+    for (const id of [...S.party, ...sceneIds]) full.add(id);
+    // 관계만 있고 지금 장면에 없는 인물은 이름만
+    for (const id of S.here) known.add(id);
+    for (const [id, v] of Object.entries(S.bond)) if (v >= 1) known.add(id);
     for (const r of namesIn(recent)) full.add(r.id);
     const cohort = S.gen === 601 && S.route !== 'fruit';
     for (const n of D.npcs) {
@@ -542,13 +621,16 @@ function buildIndex(S, recent, sceneIds) {
     for (const [kw, ids] of Object.entries(D.groups || {})) if (recent.includes(kw)) for (const id of ids) names.add(id);
     // 고인 엘리는 반걸음이 장면에 있을 때만
     if (!['lyle', 'kana', 'dor', 'michel'].some(x => full.has(x))) { full.delete('elly'); names.delete('elly'); }
-    for (const id of full) names.delete(id);
+    for (const id of full) { names.delete(id); known.delete(id); }
+    for (const id of known) names.delete(id);
     const gods = D.gods.filter(g => !full.has(g));
     const fullLines = [...full].filter(id => NPC[id] && !(id === 'niko' && S.flags.noiOnScene && !has(S.seals, 'noi'))).map(indexLine).filter(Boolean);
     const nameList = [...names].filter(id => NPC[id]).map(id => `${id} ${NPC[id].en}`);
+    const knownList = [...known].filter(id => NPC[id] && !NPC[id].god && !NPC[id].deceased).map(id => `${id} ${NPC[id].en}`);
     const godList = gods.map(id => `${id} ${(NPC[id].keys[1] || '')}`);
     const out = ['[Cast Index — fixed NPCs {{user}} knows or may meet here; id first. Other fixed NPCs exist in the tower but are not listed now.]'];
     if (fullLines.length) out.push(...fullLines);
+    if (knownList.length) out.push('- Known to {{user}}, not on scene (name only): ' + knownList.join(' · '));
     if (nameList.length) out.push('- Elsewhere nearby (name only): ' + nameList.join(' · '));
     out.push('- Pantheon (feared gods, known by title): ' + godList.join(' · '));
     return out.join('\n');
@@ -573,14 +655,21 @@ function buildProtocol(S, sceneIds) {
     const lines = [
         '[State Tag] At the very end of the response, if anything changed, add one block listing only what changed, one field per line, then nothing after it:',
         '<moira>',
-        'day: +1 (when a day passes) · floor: N · place: short place',
-        'party: +id / -id · here: +id / -id (who is on scene now; NPC ids from the Cast Index)',
+        'day: +1 (when a day passes)',
+        'floor: N (the floor {{user}} stands on when this response ends, even after climbing several floors at once)',
+        'maxFloor: N (only if {{user}} climbed higher than that and came back down)',
+        'place: short place',
+        'party: +id / -id',
+        'here: +id / -id (who is on scene now; NPC ids from the Cast Index)',
         'bond: id 0-5 | one-line note of where the relationship stands',
-        'romance: id on | note (only when romantic feeling truly begins) · romance: id off',
-        'cond: {{user}}\'s condition in words · skill: +name',
-        'clue: id · event: id',
+        'romance: id on | note (only when romantic feeling truly begins), or romance: id off',
+        'cond: {{user}}\'s condition in words',
+        'skill: +name',
+        'clue: id',
+        'event: id',
         '</moira>',
-        'Omit the block if nothing changed. Never mention it in prose. Do not write floor numbers above the highest reached +1.',
+        'Omit the block if nothing changed. Never mention it in prose.',
+        `On record: Floor ${S.floor}, highest ${S.maxFloor}. Any floor change needs the floor: line; if the story already stands on another floor than the record, correct it with floor: N.`,
     ];
     if (clues.length) lines.push('Clues possible here (write only if it happens on screen): ' + clues.map(([k, c]) => `${k} = ${c.hint}`).join(' / '));
     lines.push('Events possible here (only if it happens on screen): ' + ev.join(', '));
